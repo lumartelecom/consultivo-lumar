@@ -429,6 +429,8 @@
           <label id="techField" class="span-2">Técnico<select id="tech" required></select></label>
           <label>Contrato<input id="contract" inputmode="numeric" placeholder="Nº contrato" required></label>
           <label>Tipo de serviço<select id="type" required></select></label>
+          <label id="consultivoServiceField" style="display:none">Serviço do consultivo<select id="consultivoService"><option value="">Selecione</option><option value="Upgrade">Upgrade</option><option value="Ponto Ultra">Ponto Ultra</option><option value="Wifi Mesh">Wifi Mesh</option><option value="Outro">Outro</option></select></label>
+          <label id="consultivoOtherField" style="display:none">Qual serviço?<input id="consultivoOther" placeholder="Descreva o serviço"></label>
           <label>Data da indicação<input id="dateIndication" type="date" required></label>
           <label>Data da instalação<input id="dateInstall" type="date"></label>
           <label class="span-2">Status<select id="status" required></select></label>
@@ -636,7 +638,7 @@
       }
       function describeRecord(record){
         var pay = paymentStatus(record);
-        return serviceName(record.tipo) + " · " + statusName(record.status) + " · Qtd " + qty(record) + " · " + money.format(value(record)) + (pay ? " · Pagamento " + pay : "");
+        return serviceLabel(record) + " · " + statusName(record.status) + " · Qtd " + qty(record) + " · " + money.format(value(record)) + (pay ? " · Pagamento " + pay : "");
       }
       function changeSummary(before, after){
         var parts = [];
@@ -645,7 +647,7 @@
         }
         add("Técnico", canonicalTech(before.tecnico), canonicalTech(after.tecnico));
         add("Contrato", before.contrato, after.contrato);
-        add("Serviço", serviceName(before.tipo), serviceName(after.tipo));
+        add("Serviço", serviceLabel(before), serviceLabel(after));
         add("Indicação", dateText(before.dataIndicacao), dateText(after.dataIndicacao));
         add("Instalação", dateText(before.dataInstalacao), dateText(after.dataInstalacao));
         add("Status", statusName(before.status), statusName(after.status));
@@ -775,6 +777,32 @@
         ["offerTeamField","techField"].forEach(function(id){ var field = byId(id); if(field) field.style.display = noValue ? "none" : ""; });
         byId("tech").required = !noValue;
         if(noValue) byId("tech").value = "";
+        byId("consultivoServiceField").style.display = noValue ? "" : "none";
+        byId("consultivoService").required = noValue;
+        if(!noValue) byId("consultivoService").value = "";
+        syncConsultivoOther();
+      }
+      function syncConsultivoOther(){
+        var show = isNoValueService(byId("type").value) && byId("consultivoService").value === "Outro";
+        byId("consultivoOtherField").style.display = show ? "" : "none";
+        byId("consultivoOther").required = show;
+        if(!show) byId("consultivoOther").value = "";
+      }
+      function consultivoServiceFromForm(){
+        if(!isNoValueService(byId("type").value)) return "";
+        var choice = byId("consultivoService").value;
+        var other = byId("consultivoOther").value.trim();
+        return choice === "Outro" && other ? "Outro: " + other : choice;
+      }
+      function setConsultivoServiceInForm(text){
+        text = String(text || "");
+        var isOther = text.indexOf("Outro") === 0;
+        byId("consultivoService").value = isOther ? "Outro" : text;
+        byId("consultivoOther").value = isOther ? text.replace(/^Outro:?\s*/, "") : "";
+      }
+      function serviceLabel(record){
+        var name = serviceName(record && record.tipo);
+        return isNoValueService(name) && record.servicoConsultivo ? name + " · " + record.servicoConsultivo : name;
       }
       function serviceName(value){
         var n = norm(value);
@@ -894,6 +922,7 @@
           dataInstalacao: dateValue(record.dataInstalacao || record["Data da Instalação"] || record["DATA DA INSTALAÇÃO"] || ""),
           valor: recordValue(record, type),
           tipo: type,
+          servicoConsultivo: isNoValueService(type) ? String(record.servicoConsultivo || "").trim() : "",
           quantidade: Math.max(0, Number(String(record.quantidade != null ? record.quantidade : (record["Quantidade"] != null ? record["Quantidade"] : (record["QUANTIDADE"] != null ? record["QUANTIDADE"] : 1))).replace(",", ".")) || 0),
           status: statusName(record.status || record["Status"] || record["STATUS"] || ""),
           observacao: String(record.pagamento || record.payment || record["Pagamento"] || record["PAGAMENTO"] || record.observacao || record["Observação"] || record["OBSERVAÇÃO"] || record["Observacao"] || record["OBSERVACAO"] || "").trim()
@@ -931,6 +960,7 @@
             dataInstalacao:record.dataInstalacao,
             valor:record.valor,
             tipo:record.tipo,
+            servicoConsultivo:record.servicoConsultivo || "",
             quantidade:record.quantidade,
             status:record.status,
             observacao:record.observacao || "",
@@ -1702,7 +1732,7 @@
           + "<td>" + esc(record.contrato) + "</td>"
           + "<td>" + dateText(record.dataIndicacao) + "</td>"
           + "<td>" + dateText(record.dataInstalacao) + "</td>"
-          + "<td>" + esc(serviceName(record.tipo)) + "</td>"
+          + "<td>" + esc(serviceLabel(record)) + "</td>"
           + "<td><span class=\"status-pill " + statusClass(record.status) + "\">" + esc(statusCategory(record.status)) + "</span></td>"
           + "<td>" + integer.format(qty(record)) + "</td>"
           + "<td>" + money.format(value(record)) + "</td>"
@@ -1720,7 +1750,7 @@
         el.innerHTML = filtered.length ? filtered.map(function(record){
           return "<article class=\"launch-card\">"
             + "<div class=\"launch-head\"><strong>" + esc(canonicalTech(record.tecnico) || "—") + "</strong><span class=\"status-pill " + statusClass(record.status) + "\">" + esc(statusCategory(record.status)) + "</span></div>"
-            + "<div class=\"launch-grid\"><div><span>Contrato</span><b>" + esc(record.contrato) + "</b></div><div><span>Serviço</span><b>" + esc(serviceName(record.tipo)) + "</b></div><div><span>Indicação</span><b>" + dateText(record.dataIndicacao) + "</b></div><div><span>Valor</span><b>" + money.format(value(record)) + "</b></div></div>"
+            + "<div class=\"launch-grid\"><div><span>Contrato</span><b>" + esc(record.contrato) + "</b></div><div><span>Serviço</span><b>" + esc(serviceLabel(record)) + "</b></div><div><span>Indicação</span><b>" + dateText(record.dataIndicacao) + "</b></div><div><span>Valor</span><b>" + money.format(value(record)) + "</b></div></div>"
             + "<p>Pagamento: " + esc(paymentStatus(record)) + "</p>"
             + "<p>Alterado por: " + esc(record.alteradoPor || "—") + (record.alteradoEm ? " · " + esc(dateTimeText(record.alteradoEm)) : "") + "</p>"
             + "<div class=\"row-actions\"><button class=\"secondary\" type=\"button\" data-edit=\"" + esc(record.id) + "\">Editar</button></div>"
@@ -1812,6 +1842,8 @@
         byId("value").value = record.valor;
         byId("payment").value = paymentStatus(record) || "Não OK";
         syncValueField();
+        setConsultivoServiceInForm(record.servicoConsultivo);
+        syncConsultivoOther();
         setEditMode(true, record);
         openOfferModal();
       }
@@ -1841,7 +1873,7 @@
           return item.id !== record.id
             && norm(item.contrato) === norm(record.contrato)
             && norm(canonicalTech(item.tecnico)) === norm(canonicalTech(record.tecnico))
-            && norm(serviceName(item.tipo)) === norm(serviceName(record.tipo))
+            && norm(serviceLabel(item)) === norm(serviceLabel(record))
             && norm(statusCategory(item.status)) === norm(statusCategory(record.status));
         });
         if(!same.length) return true;
@@ -1866,6 +1898,7 @@
           tecnico:isNoValueService(byId("type").value) ? "" : byId("tech").value,
           contrato:byId("contract").value,
           tipo:byId("type").value,
+          servicoConsultivo:consultivoServiceFromForm(),
           dataIndicacao:byId("dateIndication").value,
           dataInstalacao:installDate,
           status:status,
@@ -2444,7 +2477,7 @@
         toast("Base exportada. Use esse arquivo para carregar em outra máquina.", "ok");
       }
       function toCsv(rows){
-        var cols = ["tecnico","contrato","dataIndicacao","dataInstalacao","valor","tipo","quantidade","status","observacao","alteradoEm"];
+        var cols = ["tecnico","contrato","dataIndicacao","dataInstalacao","valor","tipo","servicoConsultivo","quantidade","status","observacao","alteradoEm"];
         return cols.join(";") + "\n" + rows.map(function(record){
           return cols.map(function(col){
             var cell = col === "observacao" ? paymentStatus(record) : record[col];
@@ -2598,6 +2631,7 @@
           if(newValue > 0) byId("value").value = newValue.toFixed(2);
           syncValueField();
         });
+        byId("consultivoService").addEventListener("change", syncConsultivoOther);
         byId("form").addEventListener("submit", submitForm);
         byId("deleteEdit").addEventListener("click", deleteEditingRecord);
         byId("cancelEdit").addEventListener("click", cancelOffer);
