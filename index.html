@@ -425,8 +425,8 @@
         <div class="form-note" id="formNote">Cadastre uma nova oferta preenchendo os campos técnico, contrato, data, tipo e status. Se já existir lançamento igual, o sistema avisará antes de salvar.</div>
         <form id="form" class="form-grid">
           <input id="recordId" type="hidden">
-          <label>Equipe<select id="offerTeam"><option value="">Todas</option><option value="Manutenção">Manutenção</option><option value="Instalação">Instalação</option></select></label>
-          <label class="span-2">Técnico<select id="tech" required></select></label>
+          <label id="offerTeamField">Equipe<select id="offerTeam"><option value="">Todas</option><option value="Manutenção">Manutenção</option><option value="Instalação">Instalação</option></select></label>
+          <label id="techField" class="span-2">Técnico<select id="tech" required></select></label>
           <label>Contrato<input id="contract" inputmode="numeric" placeholder="Nº contrato" required></label>
           <label>Tipo de serviço<select id="type" required></select></label>
           <label>Data da indicação<input id="dateIndication" type="date" required></label>
@@ -772,6 +772,9 @@
         if(noValue) input.value = "0.00";
         input.disabled = noValue;
         input.title = noValue ? "Consultivo é apenas controle: não gera valor para o técnico." : "";
+        ["offerTeamField","techField"].forEach(function(id){ var field = byId(id); if(field) field.style.display = noValue ? "none" : ""; });
+        byId("tech").required = !noValue;
+        if(noValue) byId("tech").value = "";
       }
       function serviceName(value){
         var n = norm(value);
@@ -1695,7 +1698,7 @@
       }
       function rowHtml(record){
         return "<tr>"
-          + "<td><strong class=\"tech-name\">" + esc(canonicalTech(record.tecnico)) + "</strong></td>"
+          + "<td><strong class=\"tech-name\">" + esc(canonicalTech(record.tecnico) || "—") + "</strong></td>"
           + "<td>" + esc(record.contrato) + "</td>"
           + "<td>" + dateText(record.dataIndicacao) + "</td>"
           + "<td>" + dateText(record.dataInstalacao) + "</td>"
@@ -1716,7 +1719,7 @@
         var el = byId("mobileCards");
         el.innerHTML = filtered.length ? filtered.map(function(record){
           return "<article class=\"launch-card\">"
-            + "<div class=\"launch-head\"><strong>" + esc(canonicalTech(record.tecnico)) + "</strong><span class=\"status-pill " + statusClass(record.status) + "\">" + esc(statusCategory(record.status)) + "</span></div>"
+            + "<div class=\"launch-head\"><strong>" + esc(canonicalTech(record.tecnico) || "—") + "</strong><span class=\"status-pill " + statusClass(record.status) + "\">" + esc(statusCategory(record.status)) + "</span></div>"
             + "<div class=\"launch-grid\"><div><span>Contrato</span><b>" + esc(record.contrato) + "</b></div><div><span>Serviço</span><b>" + esc(serviceName(record.tipo)) + "</b></div><div><span>Indicação</span><b>" + dateText(record.dataIndicacao) + "</b></div><div><span>Valor</span><b>" + money.format(value(record)) + "</b></div></div>"
             + "<p>Pagamento: " + esc(paymentStatus(record)) + "</p>"
             + "<p>Alterado por: " + esc(record.alteradoPor || "—") + (record.alteradoEm ? " · " + esc(dateTimeText(record.alteradoEm)) : "") + "</p>"
@@ -1860,7 +1863,7 @@
         var payment = existing ? byId("payment").value : defaultPaymentForStatus(status);
         var record = normalizeRecord({
           id:id,
-          tecnico:byId("tech").value,
+          tecnico:isNoValueService(byId("type").value) ? "" : byId("tech").value,
           contrato:byId("contract").value,
           tipo:byId("type").value,
           dataIndicacao:byId("dateIndication").value,
@@ -1877,7 +1880,7 @@
         if(index >= 0) data.records.splice(index, 1, record);
         else data.records.push(record);
         addAudit(index >= 0 ? "edicao" : "cadastro", record, before ? (changeSummary(before, record) || "Salvo sem alterar campos") : describeRecord(record));
-        data.tecnicos = uniq([].concat(data.tecnicos, [record.tecnico]).map(canonicalTech));
+        data.tecnicos = uniq([].concat(data.tecnicos, [record.tecnico]).map(canonicalTech)).filter(Boolean);
         data.tipos = defaultServices().map(function(item){ return item.tipo; });
         data.statuses = uniq([].concat(data.statuses, [record.status]).map(statusName));
         save();
@@ -2378,15 +2381,18 @@
           { name:"xl/worksheets/sheet1.xml", content:launchesWorksheetXml(rows) }
         ]);
       }
+      function paymentRows(){
+        return filtered.filter(function(record){ return !isNoValueService(record.tipo); });
+      }
       function exportLaunchesXlsx(){
-        var rows = filtered.slice();
+        var rows = paymentRows();
         var stamp = new Date().toISOString().slice(0, 10);
         downloadBlob("CONSULTIVO - LANCAMENTOS " + stamp + ".xlsx", buildLaunchesTemplateWorkbook(rows));
         toast("Planilha de lançamentos exportada.", "ok");
       }
       function paymentExportPlan(){
-        var rows = filtered.slice();
-        var targets = rows.filter(function(record){ return isInstalled(record) && !isNoValueService(record.tipo) && paymentStatus(record) !== "OK"; });
+        var rows = paymentRows();
+        var targets = rows.filter(function(record){ return isInstalled(record) && paymentStatus(record) !== "OK"; });
         var alreadyPaid = rows.filter(function(record){ return isInstalled(record) && paymentStatus(record) === "OK"; }).length;
         return { rows:rows, targets:targets, alreadyPaid:alreadyPaid, ignored:rows.length - targets.length - alreadyPaid };
       }
